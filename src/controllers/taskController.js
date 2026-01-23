@@ -1,6 +1,13 @@
-const mongoose = require("mongoose");
 const Task = require("../models/Task");
+const mongoose = require("mongoose");
 const asyncHandler = require("../utils/asyncHandler");
+const {
+  createTaskService,
+  getTasksService,
+  getTaskByIdService,
+  updateTaskService,
+  deleteTaskService,
+} = require("../services/taskService");
 
 // CREATE TASK
 exports.createTask = asyncHandler(async (req, res) => {
@@ -11,15 +18,13 @@ exports.createTask = asyncHandler(async (req, res) => {
     throw new Error("Task title is required");
   }
 
-  const task = await Task.create({
-    title,
-    description,
-    status,
-    priority,
-    user: req.user._id,
-  });
+  const task = await createTaskService(req.body, req.user._id);
 
-  res.status(201).json(task);
+  res.status(201).json({
+    success: true,
+    data: task,
+    message: "Task created successfully",
+  });
 });
 
 // GET ALL TASKS
@@ -38,22 +43,36 @@ exports.getTasks = asyncHandler(async (req, res) => {
     filter.priority = req.query.priority;
   }
 
-  let sort = {};
-  if (req.query.sort) {
-    sort[req.query.sort] = 1;
-  } else {
-    sort.createdAt = -1;
+  if (req.query.search) {
+    filter.$or = [
+      { title: { $regex: req.query.search, $options: "i" } },
+      { description: { $regex: req.query.search, $options: "i" } },
+    ];
   }
 
-  const tasks = await Task.find(filter).sort(sort).skip(skip).limit(limit);
+  if (req.query.from || req.query.to) {
+    filter.createdAt = {};
 
-  const total = await Task.countDocuments(filter);
+    if (req.query.from) {
+      filter.createdAt.$gte = new Date(req.query.from);
+    }
+    if (req.query.to) {
+      filter.createdAt.$lte = new Date(req.query.to);
+    }
+  }
+
+  const sort = req.query.sort ? { [req.query.sort]: 1 } : { createdAt: -1 };
+
+  const { tasks, total } = await getTasksService(filter, {
+    sort,
+    skip,
+    limit,
+  });
 
   res.status(200).json({
-    page,
-    limit,
-    total,
-    tasks,
+    success: true,
+    data: { tasks, total, page, limit },
+    message: "Tasks fetched successfully",
   });
 });
 
@@ -64,17 +83,18 @@ exports.getTaskById = asyncHandler(async (req, res) => {
     throw new Error("Invalid task ID format");
   }
 
-  const task = await Task.findOne({
-    _id: req.params.id,
-    user: req.user._id,
-  });
+  const task = await getTaskByIdService(req.params.id, req.user._id);
 
   if (!task) {
     res.status(404);
     throw new Error("Task not found");
   }
 
-  res.status(200).json(task);
+  res.status(200).json({
+    success: true,
+    data: task,
+    message: "Task fetched successfully",
+  });
 });
 
 // UPDATE TASK
@@ -84,23 +104,20 @@ exports.updateTask = asyncHandler(async (req, res) => {
     throw new Error("Invalid task ID format");
   }
 
-  const task = await Task.findOne({
-    _id: req.params.id,
-    user: req.user._id,
-  });
+  const task = await getTaskByIdService(req.params.id, req.user._id);
 
   if (!task) {
     res.status(404);
     throw new Error("Task not found");
   }
 
-  task.title = req.body.title ?? task.title;
-  task.description = req.body.description ?? task.description;
-  task.status = req.body.status ?? task.status;
-  task.priority = req.body.priority ?? task.priority;
+  const updatedTask = await updateTaskService(task, req.body);
 
-  const updatedTask = await task.save();
-  res.status(200).json(updatedTask);
+  res.status(200).json({
+    success: true,
+    data: updatedTask,
+    message: "Task updated successfully",
+  });
 });
 
 // DELETE TASK
@@ -110,16 +127,18 @@ exports.deleteTask = asyncHandler(async (req, res) => {
     throw new Error("Invalid task ID format");
   }
 
-  const task = await Task.findOne({
-    _id: req.params.id,
-    user: req.user._id,
-  });
+  const task = await getTaskByIdService(req.params.id, req.user._id);
 
   if (!task) {
     res.status(404);
     throw new Error("Task not found");
   }
 
-  await task.deleteOne();
-  res.status(200).json({ message: "Task deleted successfully" });
+  await deleteTaskService(task);
+
+  res.status(200).json({
+    success: true,
+    data: null,
+    message: "Task deleted successfully",
+  });
 });

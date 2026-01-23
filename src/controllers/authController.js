@@ -45,6 +45,15 @@ exports.register = asyncHandler(async (req, res) => {
     throw new Error("User already exists");
   }
 
+  const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/;
+
+  if (!passwordRegex.test(password)) {
+    res.status(400);
+    throw new Error(
+      "Password must be at least 8 characters and include uppercase, lowercase, number, and special character",
+    );
+  }
+
   const hashedPassword = await bcrypt.hash(password, 10);
 
   const user = await User.create({
